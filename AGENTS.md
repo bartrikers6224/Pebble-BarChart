@@ -4,7 +4,7 @@ alwaysApply: true
 
 ## Project Overview
 
-BarChart is a Pebble Round 2 (gabbro) watchface: three vertical bars for hours, minutes, and seconds (left to right), with optional digital time above. The Clay primary color fills the minutes bar; hours use a darker tone and seconds a lighter tone of that color. Seconds update on an AppTimer at 1s, 10s, 30s, or Balanced (1s while the backlight is on or for 10s after a flick, otherwise 10s). Optional idle sleep stops updates while charging or after ~5 minutes still.
+BarChart is a Pebble Round 2 (gabbro) watchface: three vertical bars for hours, minutes, and seconds (left to right) spanning the full face height, with optional digital time drawn on top. The Clay primary color fills the minutes bar; hours use a darker tone and seconds a lighter tone of that color. Hours fill over 12h or 24h to match the watch time style. Seconds update on an AppTimer at 1s, 10s, 30s, or Balanced (1s while the backlight is on or for 10s after a flick, otherwise 10s). Optional idle sleep stops updates while charging or after ~5 minutes still.
 
 ## Supported Platforms
 

@@ -6,13 +6,11 @@
 #define SECONDS_INTERVAL_BALANCED 0
 #define FLICK_LIVE_SECONDS 10
 #define FACE_REF_PX 260
-#define BAR_PAD_PX 26
+#define BAR_SIDE_PAD_PX 22
 #define BAR_GAP_PX 12
-#define BAR_PAD_MIN 16
+#define BAR_SIDE_PAD_MIN 14
 #define BAR_GAP_MIN 8
-#define BAR_TOP_EXTRA_PX 4
 #define TIME_DATE_GAP 2
-#define DIGITAL_BAR_GAP 8
 
 typedef struct ClaySettings {
   GColor BackgroundColor;
@@ -242,11 +240,10 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
   graphics_context_set_antialiased(ctx, true);
 
   const int side = bounds.size.w < bounds.size.h ? bounds.size.w : bounds.size.h;
-  int pad = side * BAR_PAD_PX / FACE_REF_PX;
+  int side_pad = side * BAR_SIDE_PAD_PX / FACE_REF_PX;
   int gap = side * BAR_GAP_PX / FACE_REF_PX;
-  int top_extra = side * BAR_TOP_EXTRA_PX / FACE_REF_PX;
-  if (pad < BAR_PAD_MIN) {
-    pad = BAR_PAD_MIN;
+  if (side_pad < BAR_SIDE_PAD_MIN) {
+    side_pad = BAR_SIDE_PAD_MIN;
   }
   if (gap < BAR_GAP_MIN) {
     gap = BAR_GAP_MIN;
@@ -258,9 +255,10 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
   const int minute = tick_time->tm_min;
   const int step = prv_seconds_step();
   const int second_q = (tick_time->tm_sec / step) * step;
-  const int hour_in_12 = tick_time->tm_hour % 12;
-
-  const int hour_elapsed = hour_in_12 * 60 + minute;
+  // 24h face: full bar at midnight. 12h face: full bar at noon/midnight (12-hour cycle).
+  const int hour_period = clock_is_24h_style() ? 24 * 60 : 12 * 60;
+  const int hour_in_period = clock_is_24h_style() ? tick_time->tm_hour : (tick_time->tm_hour % 12);
+  const int hour_elapsed = hour_in_period * 60 + minute;
   const int minute_elapsed = minute * 60 + second_q;
   const int second_elapsed = second_q;
 
@@ -269,45 +267,13 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
   const GColor minute_color = primary;
   const GColor second_color = prv_shift(primary, 1);
 
-  int bars_top = bounds.origin.y + pad + top_extra;
-  const int bars_bottom = bounds.origin.y + bounds.size.h - pad;
-  const int bars_left = bounds.origin.x + pad;
-  const int bars_width = bounds.size.w - pad * 2;
-
-  static char time_buffer[8];
-  static char date_buffer[16];
-  GFont time_font = fonts_get_system_font(FONT_KEY_LECO_42_NUMBERS);
-  GFont date_font = fonts_get_system_font(FONT_KEY_GOTHIC_18);
-  int digital_h = 0;
-
-  if (s_settings.ShowDigitalTime) {
-    prv_format_time(tick_time, time_buffer, sizeof(time_buffer));
-    prv_format_date(tick_time, date_buffer, sizeof(date_buffer));
-
-    const GRect measure = GRect(0, 0, bars_width, bounds.size.h);
-    const GSize time_size = graphics_text_layout_get_content_size(
-        time_buffer, time_font, measure, GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter);
-    const GSize date_size = graphics_text_layout_get_content_size(
-        date_buffer, date_font, measure, GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter);
-    digital_h = time_size.h + date_size.h + TIME_DATE_GAP;
-
-    const int digital_y = bars_top;
-    const GRect time_rect = GRect(bars_left, digital_y, bars_width, time_size.h);
-    const GRect date_rect = GRect(bars_left, digital_y + time_size.h + TIME_DATE_GAP,
-                                  bars_width, date_size.h);
-
-    graphics_context_set_text_color(ctx, s_settings.TimeColor);
-    graphics_draw_text(ctx, time_buffer, time_font, time_rect,
-                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
-    graphics_draw_text(ctx, date_buffer, date_font, date_rect,
-                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
-
-    bars_top = digital_y + digital_h + DIGITAL_BAR_GAP;
-  }
-
-  int bars_height = bars_bottom - bars_top;
-  if (bars_height < 24) {
-    bars_height = 24;
+  // Bars use the full unobstructed height (edge to edge); digital time is drawn on top.
+  const int bars_top = bounds.origin.y;
+  const int bars_height = bounds.size.h;
+  const int bars_left = bounds.origin.x + side_pad;
+  const int bars_width = bounds.size.w - side_pad * 2;
+  if (bars_height <= 0 || bars_width <= 0) {
+    return;
   }
 
   const int bar_w = (bars_width - gap * 2) / 3;
@@ -319,9 +285,42 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
   const GRect minute_track = GRect(bars_left + bar_w + gap, bars_top, bar_w, bars_height);
   const GRect second_track = GRect(bars_left + (bar_w + gap) * 2, bars_top, bar_w, bars_height);
 
-  prv_fill_bar(ctx, hour_track, hour_elapsed, 12 * 60, hour_color);
+  prv_fill_bar(ctx, hour_track, hour_elapsed, hour_period, hour_color);
   prv_fill_bar(ctx, minute_track, minute_elapsed, 60 * 60, minute_color);
   prv_fill_bar(ctx, second_track, second_elapsed, 60, second_color);
+
+  if (!s_settings.ShowDigitalTime) {
+    return;
+  }
+
+  static char time_buffer[8];
+  static char date_buffer[16];
+  prv_format_time(tick_time, time_buffer, sizeof(time_buffer));
+  prv_format_date(tick_time, date_buffer, sizeof(date_buffer));
+
+  const GFont time_font = fonts_get_system_font(FONT_KEY_LECO_42_NUMBERS);
+  const GFont date_font = fonts_get_system_font(FONT_KEY_GOTHIC_18);
+  const GRect measure = GRect(0, 0, bars_width, bars_height);
+  const GSize time_size = graphics_text_layout_get_content_size(
+      time_buffer, time_font, measure, GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter);
+  const GSize date_size = graphics_text_layout_get_content_size(
+      date_buffer, date_font, measure, GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter);
+
+  const int stack_h = time_size.h + date_size.h + TIME_DATE_GAP;
+  int time_y = bars_top + (bars_height - stack_h) / 2;
+  if (time_y < bars_top) {
+    time_y = bars_top;
+  }
+
+  const GRect time_rect = GRect(bars_left, time_y, bars_width, time_size.h);
+  const GRect date_rect = GRect(bars_left, time_y + time_size.h + TIME_DATE_GAP,
+                                bars_width, date_size.h);
+
+  graphics_context_set_text_color(ctx, s_settings.TimeColor);
+  graphics_draw_text(ctx, time_buffer, time_font, time_rect,
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+  graphics_draw_text(ctx, date_buffer, date_font, date_rect,
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
 }
 
 static void prv_mark_dirty(void) {

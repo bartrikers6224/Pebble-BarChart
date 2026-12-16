@@ -4,9 +4,9 @@ A watchface for Pebble Round 2. Three vertical bars show hours, minutes, and sec
 
 <img src="screenshots/screenshot_gabbro.png" width="260" alt="BarChart on Pebble Round 2">
 
-Bars fill from the bottom as each unit advances.
+Bars span the full face height and fill from the bottom as each unit advances. Digital time is drawn on top when enabled.
 
-- **Hours** (left) — darker tone of the primary color; full at the end of a 12-hour cycle
+- **Hours** (left) — darker tone of the primary color; full at the end of a 12-hour cycle (or 24-hour if the watch uses 24h time)
 - **Minutes** (center) — the primary color; full at 60 minutes
 - **Seconds** (right) — lighter tone of the primary color; full at 60 seconds
 
