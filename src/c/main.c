@@ -10,7 +10,9 @@
 #define BAR_GAP_PX 12
 #define BAR_SIDE_PAD_MIN 14
 #define BAR_GAP_MIN 8
-#define TIME_DATE_GAP 2
+#define DATE_TOP_PAD_PX 18
+#define DATE_TOP_PAD_MIN 12
+#define DATE_DIGIT_GAP 4
 
 typedef struct ClaySettings {
   GColor BackgroundColor;
@@ -121,6 +123,35 @@ static GColor prv_shift(GColor c, int delta) {
   return prv_from_rgb2((int)c.r + delta, (int)c.g + delta, (int)c.b + delta);
 }
 
+static int prv_luma(GColor c) {
+  return (int)c.r + (int)c.g + (int)c.b;
+}
+
+// Pick a readable text color on top of `behind` (lighter or darker tone).
+static GColor prv_contrast_on(GColor behind) {
+  if (prv_luma(behind) <= 4) {
+    const GColor light = prv_shift(behind, 2);
+    return prv_luma(light) <= 4 ? GColorWhite : light;
+  }
+  const GColor dark = prv_shift(behind, -2);
+  return prv_luma(dark) >= 5 ? GColorBlack : dark;
+}
+
+static int prv_fill_height(int track_h, int elapsed, int period) {
+  if (track_h <= 0 || period <= 0) {
+    return 0;
+  }
+  const int32_t progress = prv_progress(elapsed, period);
+  int fill_h = (int)((int64_t)track_h * progress / period);
+  if (progress > 0 && fill_h < 1) {
+    fill_h = 1;
+  }
+  if (fill_h > track_h) {
+    fill_h = track_h;
+  }
+  return fill_h;
+}
+
 static uint8_t prv_seconds_step(void) {
   if (prv_is_balanced()) {
     return prv_balanced_live() ? 1 : 10;
@@ -181,16 +212,34 @@ static int prv_tuple_int(const Tuple *tuple) {
   }
 }
 
-static void prv_format_time(struct tm *tick_time, char *buffer, size_t length) {
+static void prv_format_hour(struct tm *tick_time, char *buffer, size_t length) {
   if (clock_is_24h_style()) {
-    strftime(buffer, length, "%H:%M", tick_time);
+    strftime(buffer, length, "%H", tick_time);
     return;
   }
 
-  strftime(buffer, length, "%I:%M", tick_time);
+  strftime(buffer, length, "%I", tick_time);
   if (buffer[0] == '0') {
     memmove(buffer, buffer + 1, strlen(buffer));
   }
+}
+
+static void prv_format_two_digits(int value, char *buffer, size_t length) {
+  if (length < 3) {
+    if (length > 0) {
+      buffer[0] = '\0';
+    }
+    return;
+  }
+  if (value < 0) {
+    value = 0;
+  }
+  if (value > 99) {
+    value = 99;
+  }
+  buffer[0] = (char)('0' + (value / 10));
+  buffer[1] = (char)('0' + (value % 10));
+  buffer[2] = '\0';
 }
 
 static void prv_format_date(struct tm *tick_time, char *buffer, size_t length) {
@@ -207,14 +256,7 @@ static void prv_fill_bar(GContext *ctx, GRect track, int elapsed, int period, GC
     return;
   }
 
-  const int32_t progress = prv_progress(elapsed, period);
-  int fill_h = (int)((int64_t)track.size.h * progress / period);
-  if (progress > 0 && fill_h < 1) {
-    fill_h = 1;
-  }
-  if (fill_h > track.size.h) {
-    fill_h = track.size.h;
-  }
+  const int fill_h = prv_fill_height(track.size.h, elapsed, period);
   if (fill_h <= 0) {
     return;
   }
@@ -223,6 +265,35 @@ static void prv_fill_bar(GContext *ctx, GRect track, int elapsed, int period, GC
                            track.size.w, fill_h);
   graphics_context_set_fill_color(ctx, color);
   graphics_fill_rect(ctx, fill, 0, GCornerNone);
+}
+
+static GColor prv_digit_color(GRect track, int fill_h, GColor bar_color, GColor background,
+                              GRect text_rect) {
+  const int fill_top = track.origin.y + track.size.h - fill_h;
+  // If the digit box sits mostly on the filled bar, contrast against the bar;
+  // otherwise contrast against the background so short bars stay readable.
+  if (fill_h > 0 && text_rect.origin.y + text_rect.size.h / 2 >= fill_top) {
+    return prv_contrast_on(bar_color);
+  }
+  return prv_contrast_on(background);
+}
+
+static GRect prv_digit_rect(GRect track, int fill_h, int digit_h, int min_y) {
+  int y;
+  if (fill_h >= digit_h + 6) {
+    // Sit just inside the top of the filled bar.
+    y = track.origin.y + track.size.h - fill_h + 4;
+  } else {
+    // Empty/short bar: park under the date so the digit stays readable.
+    y = min_y;
+  }
+  if (y < min_y) {
+    y = min_y;
+  }
+  if (y + digit_h > track.origin.y + track.size.h) {
+    y = track.origin.y + track.size.h - digit_h;
+  }
+  return GRect(track.origin.x, y, track.size.w, digit_h);
 }
 
 static void canvas_update_proc(Layer *layer, GContext *ctx) {
@@ -267,12 +338,9 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
   const GColor minute_color = primary;
   const GColor second_color = prv_shift(primary, 1);
 
-  // Bars use the full unobstructed height (edge to edge); digital time is drawn on top.
-  const int bars_top = bounds.origin.y;
-  const int bars_height = bounds.size.h;
   const int bars_left = bounds.origin.x + side_pad;
   const int bars_width = bounds.size.w - side_pad * 2;
-  if (bars_height <= 0 || bars_width <= 0) {
+  if (bounds.size.h <= 0 || bars_width <= 0) {
     return;
   }
 
@@ -281,6 +349,31 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
     return;
   }
 
+  int date_pad = side * DATE_TOP_PAD_PX / FACE_REF_PX;
+  if (date_pad < DATE_TOP_PAD_MIN) {
+    date_pad = DATE_TOP_PAD_MIN;
+  }
+
+  static char hour_buffer[4];
+  static char minute_buffer[4];
+  static char second_buffer[4];
+  static char date_buffer[16];
+  const GFont digit_font = fonts_get_system_font(FONT_KEY_LECO_36_BOLD_NUMBERS);
+  const GFont date_font = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+
+  int date_bottom = bounds.origin.y;
+  int date_h = 0;
+  if (s_settings.ShowDigitalTime) {
+    prv_format_date(tick_time, date_buffer, sizeof(date_buffer));
+    const GRect date_measure = GRect(0, 0, bars_width, bounds.size.h);
+    const GSize date_size = graphics_text_layout_get_content_size(
+        date_buffer, date_font, date_measure, GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter);
+    date_h = date_size.h;
+    date_bottom = bounds.origin.y + date_pad + date_h + DATE_DIGIT_GAP;
+  }
+
+  const int bars_top = bounds.origin.y;
+  const int bars_height = bounds.size.h;
   const GRect hour_track = GRect(bars_left, bars_top, bar_w, bars_height);
   const GRect minute_track = GRect(bars_left + bar_w + gap, bars_top, bar_w, bars_height);
   const GRect second_track = GRect(bars_left + (bar_w + gap) * 2, bars_top, bar_w, bars_height);
@@ -293,33 +386,42 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
     return;
   }
 
-  static char time_buffer[8];
-  static char date_buffer[16];
-  prv_format_time(tick_time, time_buffer, sizeof(time_buffer));
-  prv_format_date(tick_time, date_buffer, sizeof(date_buffer));
+  prv_format_hour(tick_time, hour_buffer, sizeof(hour_buffer));
+  prv_format_two_digits(minute, minute_buffer, sizeof(minute_buffer));
+  prv_format_two_digits(second_q, second_buffer, sizeof(second_buffer));
 
-  const GFont time_font = fonts_get_system_font(FONT_KEY_LECO_42_NUMBERS);
-  const GFont date_font = fonts_get_system_font(FONT_KEY_GOTHIC_18);
-  const GRect measure = GRect(0, 0, bars_width, bars_height);
-  const GSize time_size = graphics_text_layout_get_content_size(
-      time_buffer, time_font, measure, GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter);
-  const GSize date_size = graphics_text_layout_get_content_size(
-      date_buffer, date_font, measure, GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter);
-
-  const int stack_h = time_size.h + date_size.h + TIME_DATE_GAP;
-  int time_y = bars_top + (bars_height - stack_h) / 2;
-  if (time_y < bars_top) {
-    time_y = bars_top;
-  }
-
-  const GRect time_rect = GRect(bars_left, time_y, bars_width, time_size.h);
-  const GRect date_rect = GRect(bars_left, time_y + time_size.h + TIME_DATE_GAP,
-                                bars_width, date_size.h);
-
-  graphics_context_set_text_color(ctx, s_settings.TimeColor);
-  graphics_draw_text(ctx, time_buffer, time_font, time_rect,
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+  const GRect date_rect = GRect(bars_left, bounds.origin.y + date_pad, bars_width, date_h);
+  graphics_context_set_text_color(ctx, prv_contrast_on(s_settings.BackgroundColor));
   graphics_draw_text(ctx, date_buffer, date_font, date_rect,
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+
+  const GSize digit_size = graphics_text_layout_get_content_size(
+      "00", digit_font, hour_track, GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter);
+  const int digit_h = digit_size.h > 0 ? digit_size.h : 36;
+
+  const int hour_fill = prv_fill_height(hour_track.size.h, hour_elapsed, hour_period);
+  const int minute_fill = prv_fill_height(minute_track.size.h, minute_elapsed, 60 * 60);
+  const int second_fill = prv_fill_height(second_track.size.h, second_elapsed, 60);
+
+  // Place each digit on its bar: just inside the top of the fill when tall enough,
+  // otherwise park it under the date so short/empty bars stay readable.
+  const GRect hour_digit = prv_digit_rect(hour_track, hour_fill, digit_h, date_bottom);
+  const GRect minute_digit = prv_digit_rect(minute_track, minute_fill, digit_h, date_bottom);
+  const GRect second_digit = prv_digit_rect(second_track, second_fill, digit_h, date_bottom);
+
+  graphics_context_set_text_color(
+      ctx, prv_digit_color(hour_track, hour_fill, hour_color, s_settings.BackgroundColor, hour_digit));
+  graphics_draw_text(ctx, hour_buffer, digit_font, hour_digit,
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+
+  graphics_context_set_text_color(
+      ctx, prv_digit_color(minute_track, minute_fill, minute_color, s_settings.BackgroundColor, minute_digit));
+  graphics_draw_text(ctx, minute_buffer, digit_font, minute_digit,
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+
+  graphics_context_set_text_color(
+      ctx, prv_digit_color(second_track, second_fill, second_color, s_settings.BackgroundColor, second_digit));
+  graphics_draw_text(ctx, second_buffer, digit_font, second_digit,
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
 }
 

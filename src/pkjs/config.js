@@ -5,7 +5,7 @@ module.exports = [
   },
   {
     type: 'text',
-    defaultValue: 'Three vertical bars show hours, minutes, and seconds from left to right and span the full face height. The primary color fills the minutes bar. Hours use a darker tone of that color; seconds use a lighter tone. Bars fill from the bottom. Digital time is drawn on top when enabled.'
+    defaultValue: 'Three vertical bars show hours, minutes, and seconds from left to right and span the full face height. The primary color fills the minutes bar. Hours use a darker tone of that color; seconds use a lighter tone. When digital time is on, the date sits at the top and each time unit is drawn on its own bar in a contrasting lighter or darker tone.'
   },
   {
     type: 'section',
