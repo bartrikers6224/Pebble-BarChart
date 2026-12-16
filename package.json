@@ -1,0 +1,40 @@
+{
+  "name": "barchart",
+  "author": "Bart at GigSettler",
+  "version": "1.0.0",
+  "keywords": [
+    "pebble-app"
+  ],
+  "private": true,
+  "dependencies": {
+    "@rebble/clay": "^1.1.0"
+  },
+  "pebble": {
+    "displayName": "BarChart",
+    "uuid": "f36daa41-2c09-4fc9-8903-d6027380ecd2",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": [
+      "gabbro"
+    ],
+    "watchapp": {
+      "watchface": true
+    },
+    "capabilities": [
+      "configurable"
+    ],
+    "messageKeys": [
+      "BackgroundColor",
+      "TimeColor",
+      "HoursColor",
+      "MinutesColor",
+      "SecondsColor",
+      "SecondsInterval",
+      "BatterySave",
+      "ShowDigitalTime"
+    ],
+    "resources": {
+      "media": []
+    }
+  }
+}
