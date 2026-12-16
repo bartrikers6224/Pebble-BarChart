@@ -6,10 +6,6 @@
 #define SECONDS_INTERVAL_BALANCED 0
 #define FLICK_LIVE_SECONDS 10
 #define FACE_REF_PX 260
-#define BAR_SIDE_PAD_PX 22
-#define BAR_GAP_PX 12
-#define BAR_SIDE_PAD_MIN 14
-#define BAR_GAP_MIN 8
 #define DATE_TOP_PAD_PX 18
 #define DATE_TOP_PAD_MIN 12
 #define DATE_DIGIT_GAP 4
@@ -311,14 +307,6 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
   graphics_context_set_antialiased(ctx, true);
 
   const int side = bounds.size.w < bounds.size.h ? bounds.size.w : bounds.size.h;
-  int side_pad = side * BAR_SIDE_PAD_PX / FACE_REF_PX;
-  int gap = side * BAR_GAP_PX / FACE_REF_PX;
-  if (side_pad < BAR_SIDE_PAD_MIN) {
-    side_pad = BAR_SIDE_PAD_MIN;
-  }
-  if (gap < BAR_GAP_MIN) {
-    gap = BAR_GAP_MIN;
-  }
 
   time_t now = time(NULL);
   struct tm *tick_time = localtime(&now);
@@ -338,13 +326,14 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
   const GColor minute_color = primary;
   const GColor second_color = prv_shift(primary, 1);
 
-  const int bars_left = bounds.origin.x + side_pad;
-  const int bars_width = bounds.size.w - side_pad * 2;
+  // Full-width bars with no gaps between columns.
+  const int bars_left = bounds.origin.x;
+  const int bars_width = bounds.size.w;
   if (bounds.size.h <= 0 || bars_width <= 0) {
     return;
   }
 
-  const int bar_w = (bars_width - gap * 2) / 3;
+  const int bar_w = bars_width / 3;
   if (bar_w <= 0) {
     return;
   }
@@ -374,9 +363,11 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
 
   const int bars_top = bounds.origin.y;
   const int bars_height = bounds.size.h;
+  // Give any leftover pixels from width/3 to the seconds column so the trio is flush.
+  const int second_w = bars_width - bar_w * 2;
   const GRect hour_track = GRect(bars_left, bars_top, bar_w, bars_height);
-  const GRect minute_track = GRect(bars_left + bar_w + gap, bars_top, bar_w, bars_height);
-  const GRect second_track = GRect(bars_left + (bar_w + gap) * 2, bars_top, bar_w, bars_height);
+  const GRect minute_track = GRect(bars_left + bar_w, bars_top, bar_w, bars_height);
+  const GRect second_track = GRect(bars_left + bar_w * 2, bars_top, second_w, bars_height);
 
   prv_fill_bar(ctx, hour_track, hour_elapsed, hour_period, hour_color);
   prv_fill_bar(ctx, minute_track, minute_elapsed, 60 * 60, minute_color);
