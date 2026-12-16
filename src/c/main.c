@@ -148,6 +148,31 @@ static int prv_fill_height(int track_h, int elapsed, int period) {
   return fill_h;
 }
 
+static int prv_isqrt(int n) {
+  if (n <= 0) {
+    return 0;
+  }
+  int x = n;
+  int y = (x + 1) / 2;
+  while (y < x) {
+    x = y;
+    y = (x + n / x) / 2;
+  }
+  return x;
+}
+
+// Vertical half-chord of the round face at horizontal position x.
+static int prv_circle_half_chord(int cx, int radius, int x) {
+  int dx = x - cx;
+  if (dx < 0) {
+    dx = -dx;
+  }
+  if (dx >= radius) {
+    return 0;
+  }
+  return prv_isqrt(radius * radius - dx * dx);
+}
+
 static uint8_t prv_seconds_step(void) {
   if (prv_is_balanced()) {
     return prv_balanced_live() ? 1 : 10;
@@ -361,10 +386,30 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
     date_bottom = bounds.origin.y + date_pad + date_h + DATE_DIGIT_GAP;
   }
 
-  const int bars_top = bounds.origin.y;
-  const int bars_height = bounds.size.h;
   // Give any leftover pixels from width/3 to the seconds column so the trio is flush.
   const int second_w = bars_width - bar_w * 2;
+
+  // On a round face the side columns have a shorter visible chord than the
+  // square bounds. Share one track height clamped to those side chords so a
+  // full bar (24h / 60m / 60s) stays inside the viewport instead of clipping.
+  const GPoint center = grect_center_point(&bounds);
+  const int radius = side / 2;
+  const int left_x = bars_left + bar_w / 2;
+  const int right_x = bars_left + bar_w * 2 + second_w / 2;
+  int half = prv_circle_half_chord(center.x, radius, left_x);
+  const int right_half = prv_circle_half_chord(center.x, radius, right_x);
+  if (right_half < half) {
+    half = right_half;
+  }
+  if (half > 2) {
+    half -= 1;  // keep a 1px margin inside the round clip
+  }
+  const int bars_top = center.y - half;
+  const int bars_height = half * 2;
+  if (bars_height <= 0) {
+    return;
+  }
+
   const GRect hour_track = GRect(bars_left, bars_top, bar_w, bars_height);
   const GRect minute_track = GRect(bars_left + bar_w, bars_top, bar_w, bars_height);
   const GRect second_track = GRect(bars_left + bar_w * 2, bars_top, second_w, bars_height);
