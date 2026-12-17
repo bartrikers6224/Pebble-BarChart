@@ -33,6 +33,7 @@ static bool s_backlight_subscribed;
 static bool s_backlight_on;
 static time_t s_flick_until;
 static uint8_t s_still_minutes;
+static uint8_t s_second_shown;
 static AccelData s_last_accel;
 static bool s_have_accel;
 
@@ -182,6 +183,25 @@ static uint8_t prv_seconds_step(void) {
     return step;
   }
   return 10;
+}
+
+// Quantize seconds for the current update interval. When leaving 1s (Balanced
+// live) for a coarser step, keep the last shown second instead of snapping
+// backward (e.g. 32 stays 32 until the next 10s boundary at 40).
+static int prv_display_second(int sec) {
+  const int step = prv_seconds_step();
+  if (step <= 1) {
+    s_second_shown = (uint8_t)sec;
+    return sec;
+  }
+
+  const int floored = (sec / step) * step;
+  if (s_second_shown > floored && s_second_shown <= sec) {
+    return s_second_shown;
+  }
+
+  s_second_shown = (uint8_t)floored;
+  return floored;
 }
 
 static void prv_default_settings(void) {
@@ -342,8 +362,7 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
   struct tm *tick_time = localtime(&now);
 
   const int minute = tick_time->tm_min;
-  const int step = prv_seconds_step();
-  const int second_q = (tick_time->tm_sec / step) * step;
+  const int second_q = prv_display_second(tick_time->tm_sec);
   // 24h face: full bar at midnight. 12h face: full bar at noon/midnight (12-hour cycle).
   const int hour_period = clock_is_24h_style() ? 24 * 60 : 12 * 60;
   const int hour_in_period = clock_is_24h_style() ? tick_time->tm_hour : (tick_time->tm_hour % 12);
