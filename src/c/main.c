@@ -272,18 +272,23 @@ static void prv_format_date(struct tm *tick_time, char *buffer, size_t length) {
   }
 }
 
-static void prv_fill_bar(GContext *ctx, GRect track, int elapsed, int period, GColor color) {
+static void prv_fill_bar(GContext *ctx, GRect track, int elapsed, int period, GColor color,
+                         int face_bottom) {
   if (track.size.w <= 0 || track.size.h <= 0 || period <= 0) {
     return;
   }
 
+  // Progress grows up from the track bottom (same scale as before). Always
+  // continue the fill down to the face edge so even 0 stays visible as a base.
   const int fill_h = prv_fill_height(track.size.h, elapsed, period);
-  if (fill_h <= 0) {
+  const int track_bottom = track.origin.y + track.size.h;
+  const int fill_top = track_bottom - fill_h;
+  const int drawn_h = face_bottom - fill_top;
+  if (drawn_h <= 0) {
     return;
   }
 
-  const GRect fill = GRect(track.origin.x, track.origin.y + track.size.h - fill_h,
-                           track.size.w, fill_h);
+  const GRect fill = GRect(track.origin.x, fill_top, track.size.w, drawn_h);
   graphics_context_set_fill_color(ctx, color);
   graphics_fill_rect(ctx, fill, 0, GCornerNone);
 }
@@ -389,9 +394,9 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
   // Give any leftover pixels from width/3 to the seconds column so the trio is flush.
   const int second_w = bars_width - bar_w * 2;
 
-  // Top stays inside the round face (side columns have a shorter chord than
-  // the square bounds). Bottom goes all the way to the face edge so bars sit
-  // flush with the bottom of the viewport.
+  // Progress track stays inside the round face (side columns have a shorter
+  // chord than the square bounds). Fills still paint through to the face
+  // bottom so 0 stays visible as a base under the old zero line.
   const GPoint center = grect_center_point(&bounds);
   const int radius = side / 2;
   const int left_x = bars_left + bar_w / 2;
@@ -405,8 +410,8 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
     half -= 1;  // keep a 1px margin inside the round clip at the top
   }
   const int bars_top = center.y - half;
-  const int bars_bottom = bounds.origin.y + bounds.size.h;
-  const int bars_height = bars_bottom - bars_top;
+  const int bars_height = half * 2;
+  const int face_bottom = bounds.origin.y + bounds.size.h;
   if (bars_height <= 0) {
     return;
   }
@@ -415,9 +420,9 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
   const GRect minute_track = GRect(bars_left + bar_w, bars_top, bar_w, bars_height);
   const GRect second_track = GRect(bars_left + bar_w * 2, bars_top, second_w, bars_height);
 
-  prv_fill_bar(ctx, hour_track, hour_elapsed, hour_period, hour_color);
-  prv_fill_bar(ctx, minute_track, minute_elapsed, 60 * 60, minute_color);
-  prv_fill_bar(ctx, second_track, second_elapsed, 60, second_color);
+  prv_fill_bar(ctx, hour_track, hour_elapsed, hour_period, hour_color, face_bottom);
+  prv_fill_bar(ctx, minute_track, minute_elapsed, 60 * 60, minute_color, face_bottom);
+  prv_fill_bar(ctx, second_track, second_elapsed, 60, second_color, face_bottom);
 
   if (!s_settings.ShowDigitalTime) {
     return;
