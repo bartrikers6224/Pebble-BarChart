@@ -389,9 +389,9 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
   // Give any leftover pixels from width/3 to the seconds column so the trio is flush.
   const int second_w = bars_width - bar_w * 2;
 
-  // On a round face the side columns have a shorter visible chord than the
-  // square bounds. Share one track height clamped to those side chords so a
-  // full bar (24h / 60m / 60s) stays inside the viewport instead of clipping.
+  // Top stays inside the round face (side columns have a shorter chord than
+  // the square bounds). Bottom goes all the way to the face edge so bars sit
+  // flush with the bottom of the viewport.
   const GPoint center = grect_center_point(&bounds);
   const int radius = side / 2;
   const int left_x = bars_left + bar_w / 2;
@@ -402,10 +402,11 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
     half = right_half;
   }
   if (half > 2) {
-    half -= 1;  // keep a 1px margin inside the round clip
+    half -= 1;  // keep a 1px margin inside the round clip at the top
   }
   const int bars_top = center.y - half;
-  const int bars_height = half * 2;
+  const int bars_bottom = bounds.origin.y + bounds.size.h;
+  const int bars_height = bars_bottom - bars_top;
   if (bars_height <= 0) {
     return;
   }
