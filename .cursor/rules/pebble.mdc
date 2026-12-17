@@ -1,0 +1,5 @@
+---
+alwaysApply: true
+---
+
+This is BarChart, a Pebble Round 2 watchface (gabbro, 260x260). Build with `pebble build`, install with `pebble install --emulator gabbro --vnc` in headless environments, and screenshot with `pebble screenshot --vnc --emulator gabbro --scale 6 --no-open screenshot_gabbro.png`. Seconds updates must stay on an AppTimer at 1s, 10s, 30s, or Balanced (1s while backlight is on or for 10s after a flick, otherwise 10s). Never subscribe to `SECOND_UNIT`.
